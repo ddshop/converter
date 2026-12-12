@@ -11,6 +11,37 @@ convertBtn.addEventListener("click", convertLinks);
 clearBtn.addEventListener("click", clearAll);
 
 let convertedLinks = [];
+let activeCoupon = null;
+let couponTimer;
+function clearCoupon() {
+  activeCoupon = null;
+  clearTimeout(couponTimer);
+  resultArea.querySelector(".coupon-notice")?.remove();
+}
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 1500);
+}
+resultArea.addEventListener("click", (event) => {
+  const link = event.target.closest(".single-link a");
+  if (!link || !activeCoupon || Date.now() >= activeCoupon.endTime) return;
+  // Start clipboard write directly in the click gesture; never block navigation.
+  try {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(activeCoupon.code).then(() => showToast("折扣碼已複製，結帳時貼上"), () => showToast("折扣碼複製失敗，請使用支援剪貼簿的瀏覽器"));
+    } else {
+      const field = document.createElement("textarea");
+      field.value = activeCoupon.code;
+      field.style.cssText = "position:fixed;left:0;top:0;opacity:0";
+      document.body.appendChild(field);
+      field.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } finally { field.remove(); }
+      showToast(ok ? "折扣碼已複製，結帳時貼上" : "折扣碼複製失敗");
+    }
+  } catch { showToast("折扣碼複製失敗"); }
+});
 
 async function convertLinks() {
   const urls = urlInput.value
@@ -28,6 +59,7 @@ async function convertLinks() {
     return;
   }
 
+  clearCoupon();
   convertBtn.disabled = true;
   statusText.textContent = "轉換中，請稍候...";
   resultArea.innerHTML = "";
@@ -67,6 +99,14 @@ async function convertLinks() {
 
     statusText.textContent = `完成，共產生 ${successLinks.length} 個推廣連結`;
     renderResults(successLinks, failedItems);
+    if (data.coupon?.code && Number.isFinite(data.coupon.endTime) && data.coupon.endTime > Date.now()) {
+      activeCoupon = data.coupon;
+      const notice = document.createElement("p");
+      notice.className = "coupon-notice";
+      notice.textContent = "限時福利｜點擊下方推廣連結，自動複製專屬折扣碼並前往蝦皮。";
+      resultArea.prepend(notice);
+      couponTimer = setTimeout(clearCoupon, Math.min(data.coupon.endTime - Date.now(), 2147483647));
+    }
   } catch (error) {
     statusText.textContent = "連線失敗，請稍後再試";
     console.error(error);
@@ -133,15 +173,12 @@ function copyAllLinks() {
   const text = convertedLinks.join("\n");
 
   navigator.clipboard.writeText(text).then(() => {
-    toast.classList.add("show");
-
-    setTimeout(() => {
-      toast.classList.remove("show");
-    }, 900);
+    showToast("已複製推廣連結");
   });
 }
 
 function clearAll() {
+  clearCoupon();
   urlInput.value = "";
   statusText.textContent = "";
   resultArea.innerHTML = "";
